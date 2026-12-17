@@ -1328,6 +1328,8 @@ class MiniMaxH3VideoVAE(nn.Module):
         if overlap is not None:
             decoded_chunks.append(overlap)
 
+        # The stitched chunks own their storage; decoded tiles are no longer needed.
+        del all_tiles, clip_tiles, clip, chunk
         decoded = torch.cat(decoded_chunks, dim=2)
         if pad_tokens > 0:
             intra_tail = self.clip_length % temporal_ratio

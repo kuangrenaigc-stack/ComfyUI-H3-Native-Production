@@ -55,6 +55,7 @@ class UlyssesAttnWeight(AttnWeightTemplate):
         aux_first=False,
         attention_kwargs=None,
         head_parallel_group_size=1,
+        head_parallel_max_inflight=None,
     ):
         """Run Ulysses attention over QKV and optional auxiliary token regions.
 
@@ -72,6 +73,7 @@ class UlyssesAttnWeight(AttnWeightTemplate):
         ``tensor_fusion`` packs Q/K/V into one Ulysses communication payload.
         ``head_parallel_group_size`` controls how many local attention heads are
         processed in each pipelined stage when ``head_parallel`` is enabled.
+        ``head_parallel_max_inflight`` bounds the number of head groups staged at once.
         The return value is ``(output, aux_output)``.
         """
         q = flatten_seq_p_tensor(q, "q")
@@ -119,8 +121,50 @@ class UlyssesAttnWeight(AttnWeightTemplate):
             attention_kwargs=attention_kwargs,
         )
         if head_parallel:
+            if head_parallel_max_inflight is not None:
+                return self._apply_bounded_head_pipeline(
+                    common_args, head_parallel_group_size, head_parallel_max_inflight
+                )
             return self._apply_head_pipeline(head_group_size=head_parallel_group_size, **common_args)
         return self._apply_bulk(**common_args)
+
+    @classmethod
+    def _apply_bounded_head_pipeline(cls, args, group_size, max_inflight):
+        if type(max_inflight) is not int or max_inflight < 1:
+            raise ValueError("head_parallel_max_inflight must be a positive integer")
+        if type(group_size) is not int or group_size < 1:
+            raise ValueError("head_parallel_group_size must be a positive integer")
+        rows, heads, width = args["q"].shape
+        world_size = args["world_size"]
+        shard_heads = heads // world_size
+        if group_size > shard_heads:
+            raise ValueError("An attention head group cannot exceed the local head count")
+        batch_size = max_inflight * group_size
+        if shard_heads <= batch_size:
+            return cls._apply_head_pipeline(head_group_size=group_size, **args)
+
+        qkv_names = ("q", "k", "v", "aux_q", "aux_k", "aux_v")
+        output = aux_output = None
+        for start in range(0, shard_heads, batch_size):
+            end = min(start + batch_size, shard_heads)
+            count = end - start
+            chunk = dict(args)
+            for name in qkv_names:
+                tensor = args[name]
+                if tensor is not None:
+                    per_rank = tensor.reshape(tensor.shape[0], world_size, shard_heads, width)
+                    chunk[name] = per_rank[:, :, start:end].reshape(tensor.shape[0], world_size * count, width).contiguous()
+            main, aux = cls._apply_head_pipeline(head_group_size=min(group_size, count), **chunk)
+            if output is None:
+                output = main.new_empty((rows, world_size, shard_heads, width))
+            output[:, :, start:end].copy_(main.reshape(rows, world_size, count, width))
+            if aux is not None:
+                aux_rows = aux.shape[0]
+                if aux_output is None:
+                    aux_output = aux.new_empty((aux_rows, world_size, shard_heads, width))
+                aux_output[:, :, start:end].copy_(aux.reshape(aux_rows, world_size, count, width))
+            del chunk, main, aux
+        return output.flatten(1), None if aux_output is None else aux_output.flatten(1)
 
     @staticmethod
     def _apply_bulk(

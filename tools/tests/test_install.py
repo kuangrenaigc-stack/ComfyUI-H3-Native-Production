@@ -18,10 +18,14 @@ class InstallerTests(unittest.TestCase):
     def test_plan_renders_and_validates_all_sources(self):
         files=installer.plan(self.p)
         self.assertGreater(len(files),1000)
-        config=json.loads(files[self.p['runtime_root']/'configs/feihou-ref2va-native10plus5.json'])
-        self.assertEqual(config['infer_steps']-config['h3_resample_start'],5)
-        self.assertEqual(config['lora_configs'][0]['path'],str(self.p['lora_file']))
-        self.assertEqual(config['feihou_precision_manifest'],str(self.p['precision_manifest']))
+        config=json.loads(files[self.p['runtime_root']/'configs/feihou-sp2-pika-15plus4.json'])
+        self.assertEqual(config['infer_steps']-config['h3_resample_start'],4)
+        self.assertEqual(config['lora_configs'][0]['path'],str(self.p['runtime_root']/'models/pika-h3-flex/ref2va/adapter.safetensors'))
+        self.assertEqual(config['dit_quantized_ckpt'],str(self.p['weights_dir']))
+        self.assertEqual(config['h3_native_draft_steps'],15)
+        self.assertEqual(config['parallel']['seq_p_size'],2)
+        self.assertEqual(config['reference_image_resize_mode'],'original_pad')
+        self.assertTrue(config['reference_video_original_pad'])
         self.assertFalse(any('/opt/h3/runtime' in text for text in files.values()))
 
     def test_overlapping_and_checkout_destinations_rejected(self):

@@ -1,13 +1,13 @@
 // Pure editor helpers, also exercised by Node tests without loading ComfyUI.
 export const groups = [
-  {key:'images', widget:'image_count', label:'图片', type:'IMAGE', max:18},
-  {key:'videos', widget:'video_count', label:'视频', type:'VIDEO', max:6},
-  {key:'audios', widget:'audio_count', label:'音频', type:'AUDIO', max:6}
+  {key:'images', widget:'image_count', label:'图片', type:'IMAGE', max:9},
+  {key:'videos', widget:'video_count', label:'视频', type:'VIDEO', max:3},
+  {key:'audios', widget:'audio_count', label:'音频', type:'AUDIO', max:3}
 ];
 
 export function syncReferenceInputs(node) {
-  if (node.h3V2Syncing) return;
-  node.h3V2Syncing=true;
+  if (node.h3V3Syncing) return;
+  node.h3V3Syncing=true;
   try {
     // The sliders, rather than independent trailing-socket callbacks, own visibility.
     if (node.comfyDynamic) node.comfyDynamic.autogrow={};
@@ -33,7 +33,7 @@ export function syncReferenceInputs(node) {
     }
     const rank=slot=>{
       const group=groups.findIndex(g=>slot.name.startsWith(g.key+'.'));
-      // 32 separates the three media groups even when there are 18 images.
+      // 32 separates the three media groups even when there are 9 images.
       return group<0?-1:group*32+Number(slot.name.match(/\d+$/)?.[0]||0);
     };
     node.inputs.sort((a,b)=>rank(a)-rank(b));
@@ -46,14 +46,14 @@ export function syncReferenceInputs(node) {
     const size=node.computeSize();
     node.setSize([Math.max(390,size[0]),Math.max(220,size[1])]);
     node.setDirtyCanvas(true,true);
-  } finally {node.h3V2Syncing=false;}
+  } finally {node.h3V3Syncing=false;}
 }
 
 export function configureReferenceInputs(node) {
   for (const group of groups) {
     const widget=node.widgets?.find(w=>w.name===group.widget);
-    if (!widget||widget.h3V2CountHook) continue;
-    widget.h3V2CountHook=true;
+    if (!widget||widget.h3V3CountHook) continue;
+    widget.h3V3CountHook=true;
     widget.label=group.label+'输入数量';
     const original=widget.callback;
     widget.callback=function(...args) {

@@ -1,4 +1,5 @@
 from functools import cache
+import os
 
 import torch
 import torch.distributed as dist
@@ -42,6 +43,8 @@ class MiniMaxH3TransformerInfer(BaseTransformerInfer):
         self.num_heads = self.global_num_heads // self.tp_size
         self.head_dim = int(config.get("attention_head_dim", 128))
         self.infer_dtype = GET_DTYPE()
+        self.video_memory_profile = os.environ.get("H3_SP2_VIDEO_MEMORY_PROFILE") == "1"
+        self.ff_chunk_rows = 8192 if self.video_memory_profile else 0
         self.use_fused_qkv = bool(config.get("use_fused_qkv", False))
         self.use_fused_qkv_norm_rope = bool(config.get("use_fused_qkv_norm_rope", False))
         self.qkv_norm_rope_type = config.get("qkv_norm_rope_type", "triton")
@@ -57,7 +60,10 @@ class MiniMaxH3TransformerInfer(BaseTransformerInfer):
             if self.seq_p_quant_scheme is not None and self.seq_p_quant_scheme not in ("fp8", "fp4"):
                 raise ValueError(f"Unknown seq_p_quant_scheme={self.seq_p_quant_scheme!r}; expected None, 'fp8', or 'fp4'.")
             self.seq_p_tensor_fusion = parallel.get("seq_p_tensor_fusion", False)
-            self.seq_p_head_parallel = parallel.get("seq_p_head_parallel", False)
+            low_memory_retry = os.environ.get("H3_SP2_LOW_MEMORY_RETRY") == "1"
+            reduce_exchange = low_memory_retry or self.video_memory_profile
+            self.seq_p_head_parallel = parallel.get("seq_p_head_parallel", False) or reduce_exchange
+            self.seq_p_max_inflight_groups = 1 if reduce_exchange else 4
         else:
             self.seq_p_group = None
         self.infer_func = self.infer_without_offload
@@ -152,17 +158,49 @@ class MiniMaxH3TransformerInfer(BaseTransformerInfer):
                 quant_scheme=self.seq_p_quant_scheme,
                 tensor_fusion=self.seq_p_tensor_fusion,
                 head_parallel=self.seq_p_head_parallel,
+                head_parallel_max_inflight=self.seq_p_max_inflight_groups,
                 aux_first=True,
                 attention_kwargs=attention_kwargs,
             )
+            # Attention has consumed Q/K/V. Release all three tensors before
+            # joining token groups so the joined output can reuse their memory.
+            del q, k, v
             if aux_out is not None:
                 out = torch.cat((aux_out, out), dim=0)
+                del aux_out
         return weights.to_out.apply(out.to(self.infer_dtype))
 
     @staticmethod
     def _ff(weights, hidden_states):
         value, gate = weights.in_proj.apply(hidden_states).chunk(2, dim=-1)
         return weights.out_proj.apply(value * F.silu(gate))
+
+    def _ff_chunked(self, weights, hidden_states):
+        flat = hidden_states.reshape(-1, hidden_states.shape[-1])
+        if not self.ff_chunk_rows or len(flat) <= self.ff_chunk_rows:
+            return self._ff(weights, hidden_states)
+        output = torch.empty_like(flat)
+        for start in range(0, len(flat), self.ff_chunk_rows):
+            end = min(start + self.ff_chunk_rows, len(flat))
+            output[start:end].copy_(self._ff(weights, flat[start:end]))
+        return output.reshape_as(hidden_states)
+
+    @staticmethod
+    def _gated_residual(residual, gate, indices, value):
+        # Sublayer outputs are fresh tensors. Preserve separate multiply/add rounding.
+        product_dtype = torch.promote_types(gate.dtype, value.dtype)
+        output_dtype = torch.promote_types(residual.dtype, product_dtype)
+        inplace = product_dtype == value.dtype == output_dtype
+        output = value if inplace else torch.empty_like(residual, dtype=output_dtype)
+        for start in range(0, value.shape[0], 65536):
+            end = min(start + 65536, value.shape[0])
+            selected = gate.index_select(0, indices[start:end])
+            if inplace:
+                output[start:end].mul_(selected).add_(residual[start:end])
+            else:
+                output[start:end].copy_(residual[start:end] + selected * value[start:end])
+            del selected
+        return output
 
     def infer_block(self, weights, hidden_states, pre_infer_out, modulation=None):
         # Keep the Python cache lookup outside the compiled block.
@@ -175,13 +213,18 @@ class MiniMaxH3TransformerInfer(BaseTransformerInfer):
         normed = weights.norm1.apply(hidden_states)
         normed = normed * (1.0 + scale_msa.index_select(0, indices))
         normed = normed + shift_msa.index_select(0, indices)
-        hidden_states = residual + gate_msa.index_select(0, indices) * self._attention(weights.attn, normed, pre_infer_out)
+        attended = self._attention(weights.attn, normed, pre_infer_out)
+        del normed
+        hidden_states = self._gated_residual(residual, gate_msa, indices, attended)
+        del attended
 
         residual = hidden_states
         normed = weights.norm2.apply(hidden_states)
         normed = normed * (1.0 + scale_mlp.index_select(0, indices))
         normed = normed + shift_mlp.index_select(0, indices)
-        hidden_states = residual + gate_mlp.index_select(0, indices) * self._ff(weights.ff, normed)
+        activated = self._ff_chunked(weights.ff, normed) if self.ff_chunk_rows else self._ff(weights.ff, normed)
+        del normed
+        hidden_states = self._gated_residual(residual, gate_mlp, indices, activated)
         return hidden_states
 
     def _compute_adaln_table(self, weights, pre_infer_out):

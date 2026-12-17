@@ -28,7 +28,8 @@
           ],
           "description": "A continuous close view of {{lead}} smiling softly in natural window light."
         }
-      ]
+      ],
+      "duration": 15
     }
   ]
 }

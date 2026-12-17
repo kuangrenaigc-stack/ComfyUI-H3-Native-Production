@@ -346,7 +346,7 @@ class MiniMaxH3Runner(DefaultRunner):
         num_frames = align_num_frames(requested_frames)
         if num_frames != requested_frames:
             logger.warning(f"MiniMax-H3 frame count must be 17*n+5; aligning {requested_frames} upward to {num_frames}")
-        validate_t2av_geometry(num_frames, height, width)
+        validate_t2av_geometry(num_frames, height, width, continuation_extra_frames=self.config.get("h3_continuation_extra_frames", 0))
         self.input_info.num_frames = num_frames
         self.request_height = height
         self.request_width = width
@@ -450,8 +450,8 @@ class MiniMaxH3Runner(DefaultRunner):
                     target_height=self.request_height,
                     mode=resize_mode,
                 )
-                logger.info(f"MiniMax-H3 reference image resized with {resize_mode!r}: {image.width}x{image.height} -> {width}x{height}")
-                references.append(MiniMaxH3PreparedReference("image", image=prepare_reference_image(image, height, width)))
+                logger.info(f"MiniMax-H3 reference image prepared with {resize_mode!r}: {image.width}x{image.height} -> {width}x{height}")
+                references.append(MiniMaxH3PreparedReference("image", image=prepare_reference_image(image, height, width, original_pad=resize_mode == "original_pad")))
                 continue
             if kind == "video":
                 video = entry["video"]
@@ -467,7 +467,15 @@ class MiniMaxH3Runner(DefaultRunner):
                 else:
                     frames = np.asarray(video)
                     fps = float(entry.get("fps", 24.0))
-                frames = prepare_reference_frames(resample_reference_frames(frames, float(entry.get("fps", fps))), self.request_num_frames)
+                source_height, source_width = frames.shape[1:3]
+                frames = prepare_reference_frames(
+                    resample_reference_frames(frames, float(entry.get("fps", fps))),
+                    self.request_num_frames,
+                    max_short_edge=self.config.get("reference_video_max_short_edge"),
+                    original_pad=self.config.get("reference_video_original_pad", False),
+                )
+                logger.info("MiniMax-H3 reference video {}x{} -> {}x{}, {} frames",
+                            source_width, source_height, frames.shape[2], frames.shape[1], frames.shape[0])
                 reference = MiniMaxH3PreparedReference("video", has_audio=soundtrack is not None, frames=frames)
                 if soundtrack is not None:
                     waveform = soundtrack.waveform.squeeze(0) if soundtrack.waveform.ndim == 3 else soundtrack.waveform
@@ -552,7 +560,7 @@ class MiniMaxH3Runner(DefaultRunner):
         if not resample_source_video:
             return
         validate_resample_start_step(self._resample_option("resample_start_step", 1), self.scheduler.infer_steps)
-        validate_t2av_geometry(self.request_num_frames, self.request_height, self.request_width)
+        validate_t2av_geometry(self.request_num_frames, self.request_height, self.request_width, continuation_extra_frames=self.config.get("h3_continuation_extra_frames", 0))
         source = os.fspath(resample_source_video)
         if not os.path.isfile(source):
             raise ValueError(f"MiniMax-H3 regeneration source is not a local file: {source}")

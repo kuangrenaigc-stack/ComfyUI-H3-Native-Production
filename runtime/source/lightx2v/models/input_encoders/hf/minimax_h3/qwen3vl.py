@@ -1175,7 +1175,8 @@ class MiniMaxH3Qwen3VLTextEncoder:
         images = [reference.image for reference in references if reference.kind == "image"]
         merge_unit = processor.image_processor.merge_size**2
         if images:
-            vision = processor.image_processor(images=images, return_tensors="pt")
+            kwargs = {"do_resize": False} if self.config.get("reference_image_resize_mode") == "original_pad" else {}
+            vision = processor.image_processor(images=images, return_tensors="pt", **kwargs)
             pixel_values, image_grid_thw = vision["pixel_values"], vision["image_grid_thw"]
             image_counts = [int(grid.prod()) // merge_unit for grid in image_grid_thw]
         pixel_values_videos = video_grid_thw = None
@@ -1187,7 +1188,8 @@ class MiniMaxH3Qwen3VLTextEncoder:
             sampled = [sample_reference_video_frames(reference.frames) for reference in videos]
             for reference, (_, timestamps) in zip(videos, sampled):
                 reference.block_timestamps = timestamps
-            vision = processor.video_processor(videos=[np.stack(frames) for frames, _ in sampled], do_sample_frames=False, return_tensors="pt")
+            kwargs = {"do_resize": False} if self.config.get("reference_video_original_pad") else {}
+            vision = processor.video_processor(videos=[np.stack(frames) for frames, _ in sampled], do_sample_frames=False, return_tensors="pt", **kwargs)
             pixel_values_videos, video_grid_thw = vision["pixel_values_videos"], vision["video_grid_thw"]
             video_counts = [int(grid[1]) * int(grid[2]) // merge_unit for grid in video_grid_thw]
         token_ids, token_tags = build_ref2av_presentation(self.tokenizer, prompt, references, image_counts, video_counts)

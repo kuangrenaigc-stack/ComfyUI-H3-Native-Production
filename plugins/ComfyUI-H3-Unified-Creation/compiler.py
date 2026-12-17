@@ -5,13 +5,12 @@ No model, file access, inference of missing assets, or natural-language splittin
 import json
 import math
 import re
-from .duration_plan import plan_durations, plan_total
+from .duration_plan import plan_durations
 
 ID = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,63}$')
 TOKEN = re.compile(r'\{\{([A-Za-z][A-Za-z0-9_-]{0,63})\}\}')
 MODEL_LABEL = re.compile(r'<(?:Subject|Picture|Video|Audio)\s+\d+>|</?d>')
 STRUCTURE = re.compile(r'\[Shot\s+\d+\]|(?:subject_definitions|summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)\s*:', re.IGNORECASE)
-OVERLAP_SECONDS = 22/24
 MEDIA = {'image': ('images', 'Picture', 9), 'video': ('videos', 'Video', 3),
          'audio': ('audios', 'Audio', 3)}
 ROLES = {'appearance': {'image', 'video'}, 'voice': {'audio'},
@@ -133,7 +132,7 @@ def compile_script(source, total_seconds=None):
         plain(s['description'], sid+'.description')
         subjects[sid], subject_numbers[sid] = s, index
     for r in seq(data.get('references', []), 'references'):
-        obj(r, 'reference', ('id', 'media', 'slot', 'role', 'subject', 'description', 'segments'),
+        obj(r, 'reference', ('id', 'media', 'slot', 'role', 'subject', 'description', 'segments', 'audio_reference'),
             ('id', 'media', 'slot', 'role'))
         rid = ident(r['id'], 'reference.id')
         if rid in references or rid in subjects:
@@ -143,6 +142,8 @@ def compile_script(source, total_seconds=None):
             fail(rid, 'unsupported media/role combination')
         if type(r['slot']) is not int or r['slot'] < 1:
             fail(rid, 'slot is a positive, one-based integer within its media category')
+        if r['slot'] > MEDIA[r['media']][2]:
+            fail(rid, 'slot exceeds the single-segment input limit')
         target = r.get('subject')
         if target is not None:
             ident(target, rid+'.subject')
@@ -153,24 +154,25 @@ def compile_script(source, total_seconds=None):
         if r['role'] == 'voice' and subjects[target]['kind'] not in ('actor', 'creature'):
             fail(rid, 'voice must bind to an actor or creature')
         plain(r.get('description', ''), rid+'.description', False)
+        if 'audio_reference' in r:
+            if r['media'] != 'video':
+                fail(rid, 'audio_reference is only valid on a video reference')
+            plain(r['audio_reference'], rid+'.audio_reference')
         if 'segments' in r and not ids(r['segments'], rid+'.segments'):
             fail(rid, 'segments scope must be nonempty when specified')
         references[rid] = r
     segments = seq(data['segments'], 'segments')
-    if not 1 <= len(segments) <= 2:
-        fail('segments', 'this engine supports one or two native segments')
+    if len(segments) != 1:
+        fail('segments', 'V3 僅接受一個 5–15 秒段落，可包含多個鏡頭')
     for s in segments:
         obj(s, 'segment', ('id','duration','summary','storyboard','shots'), ('id','shots'))
     try:
-        duration_plan = (plan_total(total_seconds) if total_seconds is not None else
-                         plan_durations([s.get('duration', 15) for s in segments]))
+        duration_plan = plan_durations([segments[0].get('duration', 15)])
+        if total_seconds is not None:
+            duration_plan = plan_durations([total_seconds])
     except ValueError as exc:
         fail('duration', str(exc))
     durations = duration_plan['segment_seconds']
-    if len(durations) != len(segments):
-        fail('segments', f'{duration_plan["nominal_seconds"]} seconds requires {len(durations)} segment(s); supply that many script segments, without automatic shot rewriting')
-    if len(segments) == 2 and sum(durations) <= 15:
-        fail('segments', 'Totals up to 15 seconds use one segment; do not concatenate two short segments')
     starts = [0] + durations[:-1]
     segment_ids = set()
     for s in segments:
@@ -220,8 +222,6 @@ def compile_script(source, total_seconds=None):
             if round(at*1000) >= duration*1000 or (ni > 1 and round(at*1000) <= round(previous*1000)):
                 fail(shot_id, f'shot starts must remain distinct inside {duration} seconds at millisecond precision')
             previous = at
-            if si and ni > 1 and at < OVERLAP_SECONDS:
-                fail(shot_id, 'new cuts must occur after the 22-frame continuation overlap')
             current_subjects = set(ids(shot.get('subjects', []), shot_id+'.subjects'))
             if current_subjects-set(subjects):
                 fail(shot_id, 'unknown subject: '+', '.join(sorted(current_subjects-set(subjects))))
@@ -307,12 +307,24 @@ def compile_script(source, total_seconds=None):
     compiled = []
     for si, plan in enumerate(prepared):
         seg, refs = plan['source'], plan['references']
+        audio_by_video_slot = {}
+        for rid in sorted(refs):
+            r = references[rid]
+            if 'audio_reference' in r:
+                descriptions = audio_by_video_slot.setdefault(r['slot'], [])
+                if r['audio_reference'] not in descriptions:
+                    descriptions.append(r['audio_reference'])
+        video_audio_labels = {
+            slot: f'<Audio {index}>'
+            for index, slot in enumerate(sorted(audio_by_video_slot), 1)
+        }
         slots, labels = {}, {}
         for medium, (key, label, maximum) in MEDIA.items():
             slots[key] = sorted({references[rid]['slot'] for rid in refs if references[rid]['media'] == medium})
             if len(slots[key]) > maximum:
                 fail(seg['id'], f'native limit exceeded: {maximum} {key} per segment')
-            lookup = {slot: f'<{label} {i}>' for i, slot in enumerate(slots[key], 1)}
+            start = 1 + (len(video_audio_labels) if medium == 'audio' else 0)
+            lookup = {slot: f'<{label} {i}>' for i, slot in enumerate(slots[key], start)}
             labels.update({rid: lookup[references[rid]['slot']] for rid in refs
                            if references[rid]['media'] == medium})
         if sum(map(len, slots.values())) > 12:
@@ -332,6 +344,11 @@ def compile_script(source, total_seconds=None):
                 retention.append(f'{subject_labels[sid]} (Shots {", ".join(visible)}): fully_preserved - retain the defined identity and relevant design in those shots.')
             if hidden:
                 retention.append(f'{subject_labels[sid]} (Shots {", ".join(hidden)}): partially_preserved - voice only, off screen; do not introduce a visible appearance in these shots.')
+        for slot, label in video_audio_labels.items():
+            video_label = f"<Video {slots['videos'].index(slot) + 1}>"
+            uses = ' / '.join(audio_by_video_slot[slot])
+            definitions.append(f'{label} is the synchronized audio track of {video_label}. Audio reference: {uses}')
+            retention.append(f'{label}: reference - follow the stated audible characteristics.')
         ref_order = sorted(refs, key=lambda rid: (list(MEDIA).index(references[rid]['media']),
                                                 references[rid]['slot'], rid))
         for rid in ref_order:
@@ -350,7 +367,7 @@ def compile_script(source, total_seconds=None):
                 retention.append(f'{labels[rid]} (Shots {", ".join(where)}): reference - follow the bound speaker\'s voice, without copying source dialogue.')
             else:
                 definitions.append(f'{labels[rid]} provides {r["role"]} reference'+(f' for {target}' if target else '')+f' in Shots {", ".join(where)}.{extra}')
-                if r['media']=='video':
+                if r['media'] == 'video' and r['slot'] not in video_audio_labels:
                     definitions[-1] += ' Visual reference only; its soundtrack is excluded from the model input.'
                 marker = 'reference' if r['media'] == 'audio' else 'partially_preserved'
                 retention.append(f'{labels[rid]} (Shots {", ".join(where)}): {marker} - use only its declared {r["role"]} role.')
@@ -360,15 +377,11 @@ def compile_script(source, total_seconds=None):
         description = [data.get('style', '')]
         if plan['storyboard']:
             description.append('Omit storyboard borders, gutters and numbers. Retain the target video style; the storyboard is soft composition guidance.')
-        if si:
-            description.append('Continue the prior final state during the initial approximately 0.92-second overlap context; arrange new dialogue/action after that context. Preserve only continuity appropriate to the described shot.')
         timeline = []
         for s in plan['shots']:
             shot, n = s['source'], s['local_number']
             prefix = '[Shot 1] ' if n == 1 else f'[Shot {n}] At {timestamp(shot["at"])}, the shot cuts to '
             paragraph = prefix+render(shot['description'])
-            if si and n==1:
-                paragraph += ' During the first 22 frames, retain the overlapping prior state without new dialogue; perform the new scripted action and speech only after that context.'
             for event in shot.get('dialogue', []):
                 delivery = render(event.get('delivery', ''))
                 speaker = event['speaker']
@@ -384,15 +397,17 @@ def compile_script(source, total_seconds=None):
                                  offscreen_speakers=sorted(s['offscreen'],key=subject_numbers.__getitem__),
                                  references=sorted(s['references'])))
         summary = seg.get('summary') or data.get('summary') or 'Follow the planned continuous shots in their declared order.'
+        task = 'reference generation + audio reference' if video_audio_labels else 'reference generation'
         sections = [('subject_definitions', '\n'.join(definitions) or 'No external subject references are assigned.'),
-                    ('summary', '[reference generation] '+summary),
+                    ('summary', f'[{task}] '+summary),
                     ('retention_analysis', '\n'.join(retention) or 'N/A'),
                     ('detailed_description', '\n'.join(v for v in description if v)),
                     ('overall_soundscape', data.get('soundscape') or 'Natural ambience and physical/nonverbal sounds only.'),
                     ('non_diegetic_music', 'N/A')]
         compiled.append(dict(id=seg['id'], duration=durations[si], nominal_global_start=starts[si], slots=slots,
                              native_frames=duration_plan['segment_frames'][si],
-                             subject_labels=subject_labels, reference_labels=labels, timeline=timeline,
+                             subject_labels=subject_labels, reference_labels=labels, video_audio_labels=video_audio_labels,
+                             timeline=timeline,
                              storyboard=plan['storyboard'], prompt='\n\n'.join(k+':\n'+v for k, v in sections)+'\n'))
     return dict(schema='h3-unified-creation-plan/1', segments=compiled,
                 subjects={sid: f'<Subject {n}>' for sid, n in subject_numbers.items()},
@@ -425,9 +440,9 @@ def allocate(plan, references):
 
 
 def collect_materials(images=None, videos=None, audios=None):
-    """Two-segment project input capacity; preserve physical socket positions."""
+    """Single-segment input capacity; preserve physical socket positions."""
     result = {}
-    for kind, values, limit in (('images', images, 18), ('videos', videos, 6), ('audios', audios, 6)):
+    for kind, values, limit in ((MEDIA[m][0], v, MEDIA[m][2]) for m,v in [('image',images),('video',videos),('audio',audios)]):
         if values is None:
             values = {}
         if not isinstance(values, dict):
@@ -443,6 +458,6 @@ def collect_materials(images=None, videos=None, audios=None):
             numbered[index] = value
         length = max(numbered, default=0)
         result[kind] = [numbered.get(i) for i in range(1, length+1)]
-    if sum(v is not None for values in result.values() for v in values) > 24:
-        fail('materials', 'a two-segment project supports at most 24 supplied references')
+    if sum(v is not None for values in result.values() for v in values) > 12:
+        fail('materials', 'a single segment supports at most 12 supplied references')
     return result

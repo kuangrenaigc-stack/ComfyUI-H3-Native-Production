@@ -1,4 +1,5 @@
 import torch
+from loguru import logger
 
 from lightx2v.common.offload.manager import WeightAsyncStreamManager
 from lightx2v.models.networks.minimax_h3.infer.transformer_infer import MiniMaxH3TransformerInfer
@@ -29,13 +30,35 @@ class MiniMaxH3OffloadTransformerInfer(MiniMaxH3TransformerInfer):
     def infer_with_blocks_offload(self, blocks, hidden_states, pre_infer_out):
         num_blocks = len(blocks)
         current_stream = torch_device_module.current_stream()
-        self.offload_manager.compute_stream.wait_stream(current_stream)
+        use_default_cuda_stream = AI_DEVICE == "cuda" and self.video_memory_profile
+        if use_default_cuda_stream:
+            compute_stream = torch_device_module.default_stream()
+        else:
+            compute_stream = self.offload_manager.compute_stream
+        compute_stream.wait_stream(current_stream)
 
-        for block_index in range(num_blocks):
+        first_streamed = 0
+        if self.config.get("h3_resident_blocks", 0):
+            if not use_default_cuda_stream or num_blocks < 2:
+                raise ValueError("One resident H3 block requires the CUDA video-memory profile and block offload")
+            if not getattr(self, "_first_block_is_resident", False):
+                blocks[0].to_cuda()
+                self._first_block_is_resident = True
+                logger.info("H3 block 0 resident on GPU; blocks 1..{} use CPU offload", num_blocks - 1)
+            if self.offload_manager.need_init_first_buffer:
+                self.offload_manager.prefetch_weights(1, blocks)
+                self.offload_manager.swap_blocks()
+                self.offload_manager.need_init_first_buffer = False
+            with torch_device_module.stream(compute_stream):
+                self.block_idx = 0
+                hidden_states = self.run_block(0, blocks[0], hidden_states, pre_infer_out)
+            first_streamed = 1
+
+        for block_index in range(first_streamed, num_blocks):
             if self.offload_manager.need_init_first_buffer:
                 self.offload_manager.init_first_buffer(blocks)
 
-            next_block_index = (block_index + 1) % num_blocks
+            next_block_index = block_index + 1 if block_index + 1 < num_blocks else first_streamed
             self.offload_manager.prefetch_weights(next_block_index, blocks)
             block = self.offload_manager.cuda_buffers[0]
             self.block_idx = block_index
@@ -45,8 +68,11 @@ class MiniMaxH3OffloadTransformerInfer(MiniMaxH3TransformerInfer):
                 # stream, then let swap_blocks() perform the device-wide sync.
                 hidden_states = self.run_block(block_index, block, hidden_states, pre_infer_out)
             else:
-                with torch_device_module.stream(self.offload_manager.compute_stream):
+                with torch_device_module.stream(compute_stream):
                     hidden_states = self.run_block(block_index, block, hidden_states, pre_infer_out)
+                if use_default_cuda_stream:
+                    # Finish work on the active slot before it becomes the next prefetch destination.
+                    compute_stream.synchronize()
             self.offload_manager.swap_blocks()
 
         return hidden_states

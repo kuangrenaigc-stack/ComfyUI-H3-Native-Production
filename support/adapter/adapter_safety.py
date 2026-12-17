@@ -48,14 +48,18 @@ def bind_job(job,config,requests,runner,here):
             for name in str(request.get(key,'')).split(','):
                 if name:assets[str(Path(name).resolve(strict=True))]=sha(Path(name))
     files=[p for p in Path(here).glob('*.py') if not p.name.startswith('test')]
-    files += [ROOT/'UPSTREAM_REVISION.txt',ROOT/'production/entry.py',
-              ROOT/'production/job_runner.py',ROOT/'production/two_pass.py',
-              ROOT/'production/acceleration.py']
+    files += [ROOT/'UPSTREAM_REVISION.txt']
+    files += list((ROOT/'production').rglob('*.py'))
+    files += list((ROOT/'production/pika').glob('*.json'))
+    files += list((ROOT/'source/lightx2v').rglob('*.py'))
+    files += list((ROOT/'source/lightx2v_platform').rglob('*.py'))
+    files += list((ROOT/'python-deps').rglob('*.py'))
+    files += list(PLUGIN.glob('*.py'))
     files += [PLUGIN/'worker/guide_hook.py',PLUGIN/'continuation_core.py',
               PLUGIN/'receipt_contract.py',PLUGIN/'process_control.py',PLUGIN/'media.py',
               Path(here).parent/'architecture/ComfyUI-H3-Latent-Upscaler-Mamad8-main/upscaler.py']
     binding=dict(root=str(ROOT),config=config,requests=requests,assets=assets,
-                 code={str(p):sha(p) for p in files})
+                 code={str(p.resolve()):sha(p) for p in sorted(set(files)) if 'tests' not in p.parts})
     path=job/'input-binding.json'
     if path.exists():
         if read(path)!=binding:raise ValueError('Job inputs/code changed; use a new job directory')
@@ -93,6 +97,9 @@ def run_phase(runner,folder,config,request,label,passes,dependencies=None):
         index=1
         while (folder/f'incomplete-{index}.mp4').exists():index+=1
         output.rename(folder/f'incomplete-{index}.mp4')
+    from decode_checkpoint import can_resume, archive_attempt
+    if not can_resume(folder,config,expected['request']):
+        archive_attempt(folder)
     runner.run_roll_phase(folder,config,request,label,passes)
     verify_draft(output,request['num_frames'],config['size'],
                  '/usr/bin/ffprobe')
@@ -135,7 +142,7 @@ def check_sources(folder,source):
     return receipts
 
 def run_locked(job,runner,execute,script,worker=False,flags=(),control_path=None,grace_seconds=45):
-    control=control_path or Path(f'/run/user/{os.getuid()}/h3-native/control.lock')
+    control=control_path or Path(f'/run/user/{os.getuid()}/qwen-builder/control.lock')
     if worker:
         for name,path in [('H3_ADAPTER_CONTROL_FD',control),('H3_ADAPTER_RUNTIME_FD',runner.LOCK)]:
             try:

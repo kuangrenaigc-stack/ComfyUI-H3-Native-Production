@@ -3,7 +3,7 @@ import argparse, ast, json, os, shutil
 from pathlib import Path
 
 REPO=Path(__file__).resolve().parents[1]
-PATH_KEYS=('comfyui_root','runtime_root','support_root','output_dir','draft_dir','state_dir','cache_dir','model_dir','weights_dir','precision_manifest','runtime_venv','lora_file','upscaler_file')
+PATH_KEYS=('comfyui_root','runtime_root','support_root','output_dir','draft_dir','state_dir','cache_dir','model_dir','weights_dir','runtime_venv','lora_file','upscaler_file')
 
 def settings(data):
     missing=[k for k in PATH_KEYS if not isinstance(data.get(k),str) or not data[k]]
@@ -48,19 +48,14 @@ def plan(p):
             if src.suffix=='.py':ast.parse(text)
             if src.suffix=='.json':json.loads(text)
             files[dest]=text
-    config_path=p['runtime_root']/'configs/feihou-ref2va-native10plus5.json'
-    c=json.loads(files[config_path])
-    c['feihou_precision_manifest']=str(p['precision_manifest'])
-    c['lora_configs'][0]['path']=str(p['lora_file'])
-    files[config_path]=json.dumps(c,indent=2)+'\n'
     return files
 
 def validate_assets(p):
-    for k in ('comfyui_root','model_dir','weights_dir','precision_manifest','runtime_venv','lora_file','upscaler_file'):
+    for k in ('comfyui_root','model_dir','weights_dir','runtime_venv','lora_file','upscaler_file'):
         if not p[k].exists():raise ValueError(f'{k} does not exist: {p[k]}')
     if not (p['runtime_venv']/'bin/torchrun').is_file():raise ValueError('runtime_venv needs bin/torchrun')
     import hashlib
-    expected={'lora_file':'46c64fc94509489f18dd1f545172e30c8df7d4cc50a30e96744409b4288c937d',
+    expected={'lora_file':'eef684ba1258f0cdbbbda6128188ad2688417f2eb17ff875375e74a32b6d61b5',
               'upscaler_file':'984afb58f11d01274b90d880596ce2f93bc9c512db66fdeecd4e2d99b371d3e4'}
     for k,value in expected.items():
         with p[k].open('rb') as stream:
@@ -83,6 +78,9 @@ def install(p,files):
         for dest,text in files.items():dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(text)
         (p['runtime_root']/'.venv').symlink_to(p['runtime_venv'],target_is_directory=True)
         (p['runtime_root']/'model-bf16').symlink_to(p['model_dir'],target_is_directory=True)
+        adapter=p['runtime_root']/'models/pika-h3-flex/ref2va/adapter.safetensors'
+        adapter.parent.mkdir(parents=True,exist_ok=True)
+        adapter.symlink_to(p['lora_file'])
         models=p['support_root']/'models';models.mkdir(exist_ok=True)
         (models/'h3_clean_latent_upscaler_film_epoch200.safetensors').symlink_to(p['upscaler_file'])
         (p['runtime_root']/'jobs').mkdir()

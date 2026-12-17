@@ -103,12 +103,14 @@ def audio_latent_num_frames(num_frames: int) -> int:
     return int(round(num_frames / FPS * AUDIO_LATENTS_PER_SECOND))
 
 
-def validate_t2av_geometry(num_frames: int, height: int, width: int) -> None:
+def validate_t2av_geometry(num_frames: int, height: int, width: int, *, continuation_extra_frames: int = 0) -> None:
+    if type(continuation_extra_frames) is not int or continuation_extra_frames not in (0, 8, 17):
+        raise ValueError('Continuation extra frames must be 0, 8 or 17')
     min_aligned_frames = align_num_frames(round(MIN_DURATION * FPS))
-    max_aligned_frames = align_num_frames(round(MAX_DURATION * FPS))
+    max_aligned_frames = align_num_frames(align_num_frames(round(MAX_DURATION * FPS)) + continuation_extra_frames)
     if not min_aligned_frames <= num_frames <= max_aligned_frames:
         raise ValueError(
-            f"MiniMax-H3 supports aligned frame counts from {min_aligned_frames} to {max_aligned_frames} ({MIN_DURATION:g}-{MAX_DURATION:g}s requested at {FPS} fps); got {num_frames} frames"
+            f"MiniMax-H3 supports aligned frame counts from {min_aligned_frames} to {max_aligned_frames} ({MIN_DURATION:g}-{MAX_DURATION:g}s nominal at {FPS} fps, continuation request +{continuation_extra_frames} frames); got {num_frames} frames"
         )
     if height % CANVAS_MULTIPLE or width % CANVAS_MULTIPLE:
         raise ValueError(f"MiniMax-H3 height and width must be multiples of {CANVAS_MULTIPLE}, got {height}x{width}")
