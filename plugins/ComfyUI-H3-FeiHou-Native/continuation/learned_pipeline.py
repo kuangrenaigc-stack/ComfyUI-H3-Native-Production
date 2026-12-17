@@ -27,8 +27,8 @@ def run_two_pass(job, config, request, passes, stage, approved_hash, summary):
     import draft_review
     from two_pass import phase_config
     if (config.get('h3_handoff')!='learned-clean-latent-2x' or
-        config.get('h3_draft_steps')!=10 or (config.get('infer_steps',8),config.get('h3_resample_start')) not in ((8,3),(8,4),(4,1)) or not config.get('h3_two_pass')):
-        raise ValueError('Requires learned handoff, native10 and a supported Turbo suffix (8/3, 8/4 or 4/1)')
+        (type(config.get('h3_draft_steps')) is not int or config['h3_draft_steps'] != 15) or (config.get('infer_steps',8),config.get('h3_resample_start')) != (6,2) or not config.get('h3_two_pass')):
+        raise ValueError('Requires learned handoff, native15 and Pika six-step grid indices2-5')
     summary['node_package_binding']=bind(job)
     safe = dependencies()
     from latent_contract import sha

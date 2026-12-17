@@ -25,7 +25,7 @@ from .packing import (
 )
 
 REFERENCE_IMAGE_SHORT_EDGE = 2048
-REFERENCE_IMAGE_RESIZE_MODES = ("match", "max", "diffusers")
+REFERENCE_IMAGE_RESIZE_MODES = ("match", "max", "diffusers", "original_pad")
 DEFAULT_REFERENCE_IMAGE_RESIZE_MODE = "diffusers"
 QWEN_VIDEO_SAMPLE_FPS = 2
 QWEN_TEMPORAL_PATCH = 2
@@ -249,6 +249,8 @@ def resolve_reference_image_size(
     if mode not in REFERENCE_IMAGE_RESIZE_MODES:
         raise ValueError(f"reference_image_resize_mode must be one of {REFERENCE_IMAGE_RESIZE_MODES}, got {mode!r}")
 
+    if mode == "original_pad":
+        return (math.ceil(height / multiple) * multiple, math.ceil(width / multiple) * multiple)
     if mode == "match":
         scale = min(1.0, math.sqrt((target_width * target_height) / (width * height)))
     elif mode == "max":
@@ -261,7 +263,14 @@ def resolve_reference_image_size(
     )
 
 
-def prepare_reference_image(image: Image.Image, height: int, width: int) -> Image.Image:
+def prepare_reference_image(image: Image.Image, height: int, width: int, *, original_pad=False) -> Image.Image:
+    if original_pad:
+        if height < image.height or width < image.width:
+            raise ValueError("Original reference cannot be downscaled")
+        if image.size == (width, height):
+            return image
+        pixels = np.pad(np.asarray(image), ((0, height-image.height), (0, width-image.width), (0, 0)), mode="edge")
+        return Image.fromarray(pixels)
     return image if image.size == (width, height) else image.resize((width, height), Image.Resampling.LANCZOS)
 
 
@@ -275,11 +284,23 @@ def resample_reference_frames(frames: np.ndarray, fps: float) -> np.ndarray:
     return np.repeat(frames, np.diff(slots, append=math.floor(frames.shape[0] * scale + 0.5)), axis=0)
 
 
-def prepare_reference_frames(frames: np.ndarray, num_frames: int) -> np.ndarray:
+def prepare_reference_frames(frames: np.ndarray, num_frames: int, *, max_short_edge: int | None = None, original_pad=False) -> np.ndarray:
     if frames.ndim != 4 or frames.shape[-1] != 3:
         raise ValueError(f"Reference video must be [F,H,W,3], got {tuple(frames.shape)}")
     frames = frames[:num_frames]
     height, width = resolve_canvas_size(frames.shape[2], frames.shape[1])
+    if original_pad:
+        bottom, right = (-frames.shape[1]) % CANVAS_MULTIPLE, (-frames.shape[2]) % CANVAS_MULTIPLE
+        if not (bottom or right):
+            return frames
+        return np.pad(frames, ((0, 0), (0, bottom), (0, right), (0, 0)), mode="edge")
+    if max_short_edge is not None:
+        if type(max_short_edge) is not int or max_short_edge < CANVAS_MULTIPLE or max_short_edge % CANVAS_MULTIPLE:
+            raise ValueError("Reference video short-edge cap must be a positive canvas multiple")
+        source_height, source_width = frames.shape[1:3]
+        scale = min(1.0, max_short_edge / min(source_height, source_width))
+        height = min(height, max(CANVAS_MULTIPLE, round(source_height * scale / CANVAS_MULTIPLE) * CANVAS_MULTIPLE))
+        width = min(width, max(CANVAS_MULTIPLE, round(source_width * scale / CANVAS_MULTIPLE) * CANVAS_MULTIPLE))
     if frames.shape[1:3] == (height, width):
         return frames
     return np.stack([np.asarray(Image.fromarray(frame).resize((width, height), Image.Resampling.LANCZOS)) for frame in frames])

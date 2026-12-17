@@ -6,17 +6,19 @@ import subprocess
 
 
 def turbo_schedule_steps(config):
-    steps = config.get('infer_steps', 8)
-    if type(steps) is not int or steps not in (4, 8):
-        raise ValueError('Turbo schedule must have 4 or 8 steps')
-    return steps
+    steps = config.get('infer_steps')
+    from pika_profile import enabled, KNOTS
+    if (not enabled(config) or type(steps) is not int or steps != 6
+            or config.get('scheduler_type') != 'lcm' or config.get('distilled_sigma_values') != KNOTS):
+        raise ValueError('Production requires the Pika six-step LCM grid')
+    return 6
 
 
 def resample_start(config):
     steps = turbo_schedule_steps(config)
-    start = config.get('h3_resample_start', 1 if steps == 4 else 3)
-    if type(start) is not int or not 0 <= start < steps:
-        raise ValueError(f'resample_start_step must be an integer from 0 to {steps - 1}')
+    start = config.get('h3_resample_start', 2)
+    if type(start) is not int or start != 2:
+        raise ValueError('Pika production executes exactly indices2-5')
     return start
 
 
@@ -35,10 +37,10 @@ def apply_plan(payload, config):
     draft = payload.get('draft_steps', config.get('h3_native_draft_steps', 10))
     steps = turbo_schedule_steps(config)
     start = payload.get('resample_start_step', resample_start(config))
-    if type(draft) is not int or not 1 <= draft <= 29:
-        raise ValueError('draft_steps must be an integer from 1 to 29')
-    if type(start) is not int or not 0 <= start < steps:
-        raise ValueError(f'resample_start_step must be an integer from 0 to {steps - 1}')
+    if type(draft) is not int or draft != 15:
+        raise ValueError('Production first pass requires 15 steps')
+    if type(start) is not int or start != 2:
+        raise ValueError('Production second pass requires Pika indices2-5')
     size = geometry(config['size'][1], config['size'][0])
     if 'draft_width' in payload or 'draft_height' in payload:
         size = [payload.get('draft_height'), payload.get('draft_width')]
@@ -67,13 +69,13 @@ def sampling_plan(config):
             'final_acceleration': phase_config(config, 'final')['h3_acceleration_mode'],
             'dit_offload_granularity': config.get('offload_granularity'),
             'compile': config.get('use_compile', False),
-            'warmup': False, 'handoff': 'RGB-Lanczos-VAE',
+            'warmup': False, 'handoff': config.get('h3_handoff', 'RGB-Lanczos-VAE'),
             'adaln_cache_scope': 'phase-and-schedule-specific'}
 
 
 def phase_config(config, phase):
     result = {k: v for k, v in config.items() if not k.startswith('h3_') or k in
-              ('h3_step_update', 'h3_acceleration_mode', 'h3_resident_blocks', 'h3_rms_backend')}
+              ('h3_step_update', 'h3_acceleration_mode', 'h3_resident_blocks', 'h3_rms_backend', 'h3_continuation_extra_frames', 'h3_execution_profile')}
     result['warmup'] = False
     if phase == 'draft':
         result.update(size=config['h3_draft_size'], infer_steps=config['h3_draft_steps'],
@@ -86,6 +88,15 @@ def phase_config(config, phase):
                       h3_cache_start_step=resample_start(config))
     else:
         raise ValueError('Unknown sampling phase')
+    from pika_profile import enabled, SP2
+    if enabled(config):
+        if phase == 'draft':
+            result.update(scheduler_type='reference_blend', parallel=dict(SP2),
+                          adaln_cache_dir=config['h3_native_adaln_cache_dir'])
+            result.pop('distilled_sigma_values', None)
+        else:
+            result.update(scheduler_type='lcm', h3_step_update='pika_lcm',
+                          parallel=dict(SP2, seq_p_head_parallel=True))
     return result
 
 

@@ -84,7 +84,7 @@ class MiniMaxH3Scheduler(BaseScheduler):
         resample_start_step: int = 1,
         draft_steps: int | None = None,
     ):
-        validate_t2av_geometry(num_frames, height, width)
+        validate_t2av_geometry(num_frames, height, width, continuation_extra_frames=self.config.get("h3_continuation_extra_frames", 0))
         latent_frames = video_latent_num_frames(num_frames)
         latent_height = height // int(self.config.get("vae_spatial_scale_factor", 16))
         latent_width = width // int(self.config.get("vae_spatial_scale_factor", 16))

@@ -1,4 +1,4 @@
-"""ComfyUI interface to the existing native FeiHou TP2 complete workflow."""
+"""ComfyUI interface to the existing native FeiHou SP2/Pika complete workflow."""
 from pathlib import Path
 import fcntl
 import hashlib
@@ -10,6 +10,7 @@ import subprocess
 import time
 import uuid
 import wave
+from fractions import Fraction
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -46,7 +47,7 @@ class H3OriginalImage:
     RETURN_TYPES = ('IMAGE',)
     RETURN_NAMES = ('原圖',)
     FUNCTION = 'load_image'
-    CATEGORY = 'LightX2V / 目前完整工作流'
+    CATEGORY = 'H3 / 统一创作 V3'
 
     @classmethod
     def VALIDATE_INPUTS(cls, image):
@@ -66,6 +67,40 @@ class H3OriginalImage:
         tensor._h3_original_path = str(path)
         tensor._h3_original_sha256 = sha(path)
         return (tensor,)
+
+
+def check_ratio(width, height, name):
+    if min(width, height) <= 0 or max(width, height) > 4 * min(width, height):
+        raise ValueError(f'{name} 比例須在 1:4 至 4:1，目前為 {width}×{height}，請自行裁切。')
+
+
+def check_duration(kind, index, seconds, total):
+    if not 2 <= seconds <= 15:
+        raise ValueError(f'{kind}第 {index} 份為 {float(seconds):.3f} 秒，每份須為 2–15 秒。')
+    total += seconds
+    if total > 15:
+        raise ValueError(f'{kind}合計 {float(total):.3f} 秒，同類素材總長不得超過 15 秒。')
+    return total
+
+
+def video_seconds(path, index):
+    import av
+    with av.open(str(path)) as container:
+        if not container.streams.video:
+            raise ValueError(f'參考影片 {index} 沒有畫面')
+        stream = container.streams.video[0]
+        check_ratio(stream.width, stream.height, f'參考影片 {index}')
+        if stream.duration is not None and stream.time_base:
+            return stream.duration * stream.time_base
+        rate = stream.average_rate or stream.guessed_rate
+        if not rate or rate <= 0:
+            raise ValueError(f'參考影片 {index} 無法判斷幀率')
+        count = 0
+        for frame in container.decode(stream):
+            count += 1
+            if count > rate * 15:
+                break
+        return Fraction(count, 1) / rate
 
 
 class H3NativeComplete:
@@ -109,8 +144,8 @@ class H3NativeComplete:
     SUPERVISOR=WORKER/'supervise_complete.py'
 
     def _run(self, job, timeout_minutes):
-        from .continuation import H3NativeContinuation
-        return H3NativeContinuation._run(self,job,timeout_minutes)
+        from .continuation import run_complete
+        return run_complete(self.SUPERVISOR,job,timeout_minutes)
 
     def generate(self, references, prompt, width=1280, height=768,
                  duration_seconds=15, seed=2026102508, timeout_minutes=120):
@@ -119,56 +154,61 @@ class H3NativeComplete:
         valid = self.VALIDATE_INPUTS(prompt, width, height, duration_seconds, seed, timeout_minutes)
         if valid is not True:
             raise ValueError(valid)
-        JOBS.mkdir(parents=True, exist_ok=True)
+        from .continuation.input_validation import staging_job, validate_materials
+        validate_materials(references)
         job = JOBS/uuid.uuid4().hex
-        job.mkdir()
-        images, videos, audios, receipts = [], [], [], []
-        for batch in references.get('images', []):
-            path = getattr(batch, '_h3_original_path', None)
-            expected = getattr(batch, '_h3_original_sha256', None)
-            if path is None or expected is None:
-                raise ValueError('請使用「H3 原圖載入」連接原來的參考素材節點，以保留原始圖片檔案。')
-            source = Path(path).resolve(strict=True)
-            if sha(source) != expected:
-                raise ValueError('原圖已變更，請重新載入圖片。')
-            dest = job/f'picture{len(images)+1}{source.suffix.lower()}'
-            shutil.copyfile(source, dest)
-            if sha(dest) != expected:
-                raise ValueError('原圖複製校驗失敗。')
-            images.append(str(dest))
-            receipts.append(dict(source=str(source), file=str(dest), sha256=expected,
-                                 bytes=dest.stat().st_size))
-        for index, video in enumerate(references.get('videos', []), 1):
-            dest = job/f'video{index}.mp4'
-            video.save_to(str(dest))
-            videos.append(str(dest))
-        for index, audio in enumerate(references.get('audios', []), 1):
-            samples = audio['waveform'].detach().cpu()
-            if samples.ndim != 3 or samples.shape[0] != 1 or samples.shape[1] not in (1, 2):
-                raise ValueError('每個音頻接口須提供單段單聲道或立體聲音頻。')
-            dest = job/f'audio{index}.wav'
-            pcm = (samples[0].clamp(-1, 1).T.numpy()*32767).round().astype('<i2')
-            with wave.open(str(dest), 'wb') as wav:
-                wav.setnchannels(pcm.shape[1]); wav.setsampwidth(2)
-                wav.setframerate(int(audio['sample_rate'])); wav.writeframes(pcm.tobytes())
-            audios.append(str(dest))
-        if not images and not videos:
-            raise ValueError('請提供至少一張原圖或一段參考視頻。')
-        if len(images) > 9 or len(videos) > 3 or len(audios) > 3 or len(images)+len(videos)+len(audios) > 12:
-            raise ValueError('參考素材超出數量限制。')
-        config = json.loads((ROOT/'configs/feihou-ref2va-native10plus5.json').read_text())
-        draft_size = [height//2, width//2]
-        frames = math.ceil((duration_seconds*24-5)/17)*17+5
-        config.update(size=[height, width], num_frames=frames, h3_two_pass=True,
-                      h3_draft_steps=10, h3_draft_size=draft_size,
-                      h3_handoff='learned-clean-latent-2x',ffn_inplace_activation=True)
-        request = dict(prompt=prompt, image_path=','.join(images), video_path=','.join(videos),
-                       audio_path=','.join(audios), num_frames=frames, seed=seed)
-        (job/'config.json').write_text(json.dumps(config, indent=2))
-        (job/'request-overrides.json').write_text(json.dumps(request, ensure_ascii=False, indent=2))
-        (job/'input-receipt.json').write_text(json.dumps(dict(original_images=receipts,
-            prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(), stage='complete'),
-            ensure_ascii=False, indent=2))
+        with staging_job(job):
+            images, videos, audios, receipts = [], [], [], []
+            for batch in references.get('images', []):
+                path = getattr(batch, '_h3_original_path', None)
+                expected = getattr(batch, '_h3_original_sha256', None)
+                if path is None or expected is None:
+                    raise ValueError('請使用「H3 原圖載入」連接原來的參考素材節點，以保留原始圖片檔案。')
+                source = Path(path).resolve(strict=True)
+                if sha(source) != expected:
+                    raise ValueError('原圖已變更，請重新載入圖片。')
+                with Image.open(source) as original:
+                    check_ratio(*original.size, f'參考圖 {len(images)+1}')
+                dest = job/f'picture{len(images)+1}{source.suffix.lower()}'
+                shutil.copyfile(source, dest)
+                if sha(dest) != expected:
+                    raise ValueError('原圖複製校驗失敗。')
+                images.append(str(dest))
+                receipts.append(dict(source=str(source), file=str(dest), sha256=expected,
+                                     bytes=dest.stat().st_size))
+            video_total = audio_total = Fraction(0)
+            for index, video in enumerate(references.get('videos', []), 1):
+                dest = job/f'video{index}.mp4'
+                video.save_to(str(dest))
+                video_total = check_duration('參考影片', index, video_seconds(dest, index), video_total)
+                videos.append(str(dest))
+            for index, audio in enumerate(references.get('audios', []), 1):
+                samples = audio['waveform'].detach().cpu()
+                if samples.ndim != 3 or samples.shape[0] != 1 or samples.shape[1] not in (1, 2):
+                    raise ValueError('每個音頻接口須提供單段單聲道或立體聲音頻。')
+                rate = audio.get('sample_rate')
+                if type(rate) is not int or rate <= 0:
+                    raise ValueError(f'參考音頻 {index} 採樣率無效')
+                audio_total = check_duration('參考音頻', index, Fraction(samples.shape[-1], rate), audio_total)
+                dest = job/f'audio{index}.wav'
+                pcm = (samples[0].clamp(-1, 1).T.numpy()*32767).round().astype('<i2')
+                with wave.open(str(dest), 'wb') as wav:
+                    wav.setnchannels(pcm.shape[1]); wav.setsampwidth(2)
+                    wav.setframerate(int(audio['sample_rate'])); wav.writeframes(pcm.tobytes())
+                audios.append(str(dest))
+            config = json.loads((ROOT/'configs/feihou-sp2-pika-15plus4.json').read_text())
+            draft_size = [height//2, width//2]
+            frames = math.ceil((duration_seconds*24-5)/17)*17+5
+            config.update(size=[height, width], num_frames=frames, h3_two_pass=True,
+                          h3_draft_steps=config.get('h3_native_draft_steps', 15), h3_draft_size=draft_size,
+                          h3_handoff='learned-clean-latent-2x',ffn_inplace_activation=True)
+            request = dict(prompt=prompt, image_path=','.join(images), video_path=','.join(videos),
+                           audio_path=','.join(audios), num_frames=frames, seed=seed)
+            (job/'config.json').write_text(json.dumps(config, indent=2))
+            (job/'request-overrides.json').write_text(json.dumps(request, ensure_ascii=False, indent=2))
+            (job/'input-receipt.json').write_text(json.dumps(dict(original_images=receipts,
+                prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(), stage='complete'),
+                ensure_ascii=False, indent=2))
         self._run(job, timeout_minutes)
         result = json.loads((job/'stage-result.json').read_text())
         if result.get('returncode') != 0 or result.get('stage') != 'complete' or not result.get('published_video'):
@@ -181,9 +221,8 @@ class H3NativeComplete:
         return {'ui': preview, 'result': (VideoFromFile(str(output)), str(output))}
 
 
-NODE_CLASS_MAPPINGS = {'H3OriginalImage': H3OriginalImage, 'H3FeiHouNativeComplete': H3NativeComplete}
-NODE_DISPLAY_NAME_MAPPINGS = {'H3OriginalImage': 'H3 原圖載入（保留原檔）',
-                            'H3FeiHouNativeComplete': 'H3 全能參考 · FeiHou 雙卡10＋5'}
+NODE_CLASS_MAPPINGS = {'H3OriginalImage': H3OriginalImage}
+NODE_DISPLAY_NAME_MAPPINGS = {'H3OriginalImage': 'H3 原圖載入（保留原檔）'}
 
 # Validation only: never enqueue or execute a generation from this endpoint.
 try:

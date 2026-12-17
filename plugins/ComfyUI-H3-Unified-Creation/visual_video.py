@@ -1,9 +1,6 @@
-"""Visual-only references: remove soundtrack with a lossless video stream copy.
-
-Native H3 numbers video soundtracks before standalone audio. Excluding tracks
-keeps explicit Audio N bindings deterministic and avoids importing clip music.
-"""
+"""Prepare video references with optional synchronous audio conditioning."""
 from pathlib import Path
+from .compiler import ScriptError
 import os
 import shutil
 import subprocess
@@ -28,5 +25,33 @@ class VisualVideo:
             os.replace(output, destination)
 
 
-def visual_only(materials):
-    return [dict(segment, videos=[VisualVideo(v) for v in segment['videos']]) for segment in materials]
+class VideoWithSoundtrack:
+    def __init__(self, original, segment_id, slot):
+        self.original = original
+        self.segment_id = segment_id
+        self.slot = slot
+
+    def save_to(self, destination):
+        import av
+
+        self.original.save_to(str(destination))
+        try:
+            with av.open(str(destination)) as container:
+                has_audio = bool(container.streams.audio) and next(container.decode(audio=0), None) is not None
+        except av.FFmpegError as error:
+            raise ScriptError(f'{self.segment_id}: 無法讀取影片插口 {self.slot} 的音軌') from error
+        if not has_audio:
+            raise ScriptError(f'{self.segment_id}: 影片插口 {self.slot} 已啟用音訊參考，但檔案沒有可讀的音軌')
+
+
+def prepare_video_references(materials, plan):
+    prepared = []
+    for segment, selected in zip(plan['segments'], materials):
+        videos = []
+        for slot, video in zip(segment['slots']['videos'], selected['videos']):
+            if slot in segment['video_audio_labels']:
+                videos.append(VideoWithSoundtrack(video, segment['id'], slot))
+            else:
+                videos.append(VisualVideo(video))
+        prepared.append(dict(selected, videos=videos))
+    return prepared

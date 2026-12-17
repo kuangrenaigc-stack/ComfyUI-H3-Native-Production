@@ -77,4 +77,9 @@ from lightx2v.infer import main
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except torch.OutOfMemoryError:
+        attempt = os.environ["H3_PHASE_ATTEMPT_ID"]
+        (job / f"cuda-oom-{attempt}-rank{rank}.json").write_text(json.dumps({"rank": rank}))
+        raise

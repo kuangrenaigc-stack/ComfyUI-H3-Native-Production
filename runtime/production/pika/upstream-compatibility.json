@@ -1,0 +1,9 @@
+{
+  "upstream_commit": "9cb6929d83814ff28c4e1386532298fe93a96af1",
+  "upstream_sha256": "29ff5eaf3c914c61df3be058286a961159832319bdb22ab1ee04027648470cb3",
+  "experiment_sha256": "38be42cc46facc32ae16edabebb988b19e93926b5ce73b9cf7f48616b3782e53",
+  "changes": [
+    "Correct suffix q log metadata to use the actual nonuniform knot; sampling arithmetic unchanged",
+    "Preserve the installed continuation geometry allowance for segment2 extra17 frames; sampling arithmetic unchanged"
+  ]
+}

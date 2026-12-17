@@ -2,9 +2,9 @@
 import json
 import inspect
 from .compiler import ScriptError, compile_script, allocate
-from .visual_video import visual_only
+from .visual_video import prepare_video_references
 WEB_DIRECTORY = './web'
-__version__ = '0.3.0'
+__version__ = '0.4.1'
 
 
 def controls(width=None, height=None, seed=None, timeout_minutes=None, total_seconds=None):
@@ -19,37 +19,27 @@ def controls(width=None, height=None, seed=None, timeout_minutes=None, total_sec
     if timeout_minutes is not None and (type(timeout_minutes) is not int or not 5 <= timeout_minutes <= 360):
         raise ScriptError('Timeout must be 5..360 minutes')
     if total_seconds is not None and (type(total_seconds) is not int or
-            not (total_seconds == 0 or 5 <= total_seconds <= 30)):
-        raise ScriptError('Total duration must be 5..30 whole seconds, or 0 to use the script')
+            not (total_seconds == 0 or 5 <= total_seconds <= 15)):
+        raise ScriptError('Total duration must be 5..15 whole seconds, or 0 to use the script')
 
 
 def duration_input():
     # Optional preserves older saved graphs with no total-duration widget.
-    return {'total_seconds': ('INT', {'default': 0, 'min': 0, 'max': 30, 'step': 1,
-        'tooltip': '0=沿用腳本；選5～30整秒指定總時長（1～4不支援）。≤15秒一段，>15秒兩段。指定時控件優先，鏡頭起點不會改寫。原生幀數可能略有出入。'})}
+    return {'total_seconds': ('INT', {'default': 0, 'min': 0, 'max': 15, 'step': 1,
+        'tooltip': '0=沿用腳本；選5～15整秒指定單段時長（1～4不支援）。指定時控件優先，鏡頭起點不會改寫。原生幀數可能略有出入。'})}
 
 
-def backend_class(segments):
+def backend_class():
     import importlib
     import nodes
-    if segments not in (1, 2):
-        raise ValueError('H3 supports one or two native segments')
-    single = nodes.NODE_CLASS_MAPPINGS.get('H3FeiHouNativeComplete')
-    if single is None:
-        raise RuntimeError('Required stable node H3FeiHouNativeComplete is not loaded. Keep ComfyUI-H3-FeiHou-Native installed and restart ComfyUI.')
-    if segments == 1:
-        return single
-    # The segmented backend is private: no retired editor node is required.
-    backend = importlib.import_module('.continuation', package=single.__module__)
-    return backend.H3NativeSegmentInputs
+    original_image = nodes.NODE_CLASS_MAPPINGS.get('H3OriginalImage')
+    if original_image is None:
+        raise RuntimeError('ComfyUI-H3-FeiHou-Native is not loaded. Install the native package and restart ComfyUI.')
+    package = original_image.__module__
+    return importlib.import_module(package).H3NativeComplete
 
 
 def delegate(implementation, kwargs):
-    if 'duration_plan' in kwargs:
-        signature = inspect.signature(implementation.generate)
-        if 'duration_plan' not in signature.parameters and not any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in signature.parameters.values()):
-            raise ScriptError('Stable H3 backend needs duration_plan support; install the matching duration update')
     validator = getattr(type(implementation), 'VALIDATE_INPUTS', None)
     if validator is not None:
         signature = inspect.signature(validator)
@@ -65,13 +55,13 @@ class H3UnifiedPreview:
     @classmethod
     def INPUT_TYPES(cls):
         return {'required': {'script': ('STRING', {'multiline': True, 'default': '',
-                    'tooltip': 'One JSON creation script. Each segment has its own duration. Reference types are optional.'})},
+                    'tooltip': 'One JSON creation script. One segment, 5–15 seconds. Reference types are optional.'})},
                 'optional': duration_input()}
 
     RETURN_TYPES = ('STRING', 'STRING')
-    RETURN_NAMES = ('分段完整提示词', '素材分配与编号映射')
+    RETURN_NAMES = ('完整提示词', '素材分配与编号映射')
     FUNCTION = 'preview'
-    CATEGORY = 'H3 / 统一创作 V2'
+    CATEGORY = 'H3 / 统一创作 V3'
     OUTPUT_NODE = True
 
     @classmethod
@@ -96,11 +86,14 @@ class H3UnifiedPreview:
 
 
 class H3UnifiedCreation:
+    DESCRIPTION = '使用參考素材與一份創作腳本生成影片，支援 SP2、Pika 15＋4，單段 5–15 秒。'
+    SEARCH_ALIASES = ['统一创作', '單段', '单段', 'SP2', 'Pika']
+
     @classmethod
     def INPUT_TYPES(cls):
         return {'required': {
             'references': ('H3_REFERENCES', {'tooltip': 'One shared collector; only declared per-segment slots are selected.'}),
-            'script': ('STRING', {'multiline': True, 'default': '', 'tooltip': 'The complete structured creation script, not two separate prompt fields.'}),
+            'script': ('STRING', {'multiline': True, 'default': '', 'tooltip': '单段 JSON 脚本，支持多个镜头。'}),
             'width': ('INT', {'default': 768, 'min': 64, 'max': 1920, 'step': 64}),
             'height': ('INT', {'default': 1280, 'min': 64, 'max': 1920, 'step': 64}),
             'seed': ('INT', {'default': 2026102701, 'min': 0, 'max': 2147483647, 'control_after_generate': True}),
@@ -110,7 +103,7 @@ class H3UnifiedCreation:
     RETURN_TYPES = ('VIDEO', 'STRING', 'STRING')
     RETURN_NAMES = ('编号成片', '服务器成片路径', '素材分配与编号映射')
     FUNCTION = 'generate'
-    CATEGORY = 'H3 / 统一创作 V2'
+    CATEGORY = 'H3 / 统一创作 V3'
     OUTPUT_NODE = True
 
     @classmethod
@@ -136,27 +129,20 @@ class H3UnifiedCreation:
         for segment, selected in zip(plan['segments'], materials):
             if not selected['images'] and not selected['videos']:
                 raise ScriptError(segment['id']+': the current full-reference backend requires an image or video. Script-only preview remains available; no absent optional category needs to be filled.')
-        materials = visual_only(materials)
-        impl = backend_class(len(materials))()
-        if len(materials) == 1:
-            result = delegate(impl,dict(references=materials[0], prompt=plan['segments'][0]['prompt'],
+        materials = prepare_video_references(materials, plan)
+        impl = backend_class()()
+        result = delegate(impl,dict(references=materials[0], prompt=plan['segments'][0]['prompt'],
                                    width=width, height=height, duration_seconds=plan['segments'][0]['duration'],
-                                   seed=seed, timeout_minutes=timeout_minutes))
-        else:
-            result = delegate(impl,dict(first_references=materials[0], first_prompt=plan['segments'][0]['prompt'],
-                                   continuation_references=materials[1], continuation_prompt=plan['segments'][1]['prompt'],
-                                   width=width, height=height, segment_seconds=plan['segments'][0]['duration'],
-                                   duration_plan=plan['duration_plan'],
                                    seed=seed, timeout_minutes=timeout_minutes))
         if not isinstance(result, dict) or len(result.get('result', ())) != 2:
             raise RuntimeError('Stable H3 backend returned an unsupported output contract')
         return dict(result, result=tuple(result['result'])+(json.dumps(plan, ensure_ascii=False, indent=2),))
 
 
-NODE_CLASS_MAPPINGS = {'H3UnifiedCreationV2': H3UnifiedCreation, 'H3UnifiedPreviewV2': H3UnifiedPreview}
+NODE_CLASS_MAPPINGS = {'H3UnifiedCreationV3': H3UnifiedCreation, 'H3UnifiedPreviewV3': H3UnifiedPreview}
 NODE_DISPLAY_NAME_MAPPINGS = {
-    'H3UnifiedCreationV2': 'H3 V2 · 统一素材与创作脚本',
-    'H3UnifiedPreviewV2': 'H3 V2 · 解析预览（不生成）'}
+    'H3UnifiedCreationV3': 'H3 V3 · 單段生成 5–15 秒 · SP2＋Pika 15＋4',
+    'H3UnifiedPreviewV3': 'H3 V3 · 解析预览（不生成）'}
 
 # Pure compiler tests can import without the ComfyUI SDK. A real ComfyUI
 # process must provide this module and will register the native autogrow node.
@@ -166,5 +152,5 @@ except ModuleNotFoundError as exc:
     if exc.name != 'comfy_api' and not str(exc.name).startswith('comfy_api.'):
         raise
 else:
-    NODE_CLASS_MAPPINGS['H3UnifiedMaterialsV2'] = H3UnifiedMaterials
-    NODE_DISPLAY_NAME_MAPPINGS['H3UnifiedMaterialsV2'] = 'H3 V2 · 统一参考素材'
+    NODE_CLASS_MAPPINGS['H3UnifiedMaterialsV3'] = H3UnifiedMaterials
+    NODE_DISPLAY_NAME_MAPPINGS['H3UnifiedMaterialsV3'] = 'H3 V3 · 统一参考素材'

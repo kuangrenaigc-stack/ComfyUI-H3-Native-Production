@@ -3,9 +3,9 @@ import { app } from "../../scripts/app.js";
 const clearLabel = "清除提示詞";
 
 app.registerExtension({
-    name: "H3.UnifiedCreationV2.ClearPrompt",
+    name: "H3.UnifiedCreationV3.ClearPrompt",
     beforeRegisterNodeDef(nodeType, nodeData) {
-        if (nodeData.name !== "H3UnifiedCreationV2") return;
+        if (nodeData.name !== "H3UnifiedCreationV3") return;
 
         const previous = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function (...args) {

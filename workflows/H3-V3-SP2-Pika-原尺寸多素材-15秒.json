@@ -1,0 +1,592 @@
+{
+  "id": "761de84e-ffee-4c60-9ff5-ffd4502b9e8c",
+  "revision": 0,
+  "last_node_id": 8,
+  "last_link_id": 5,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "H3OriginalImage",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        340,
+        285
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "upload",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "原圖",
+          "name": "原圖",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "01   主体原图  ·  图片 1",
+      "properties": {
+        "Node name for S&R": "H3OriginalImage"
+      },
+      "widgets_values": [
+        "",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "",
+        "upload": "image"
+      },
+      "color": "#214944",
+      "bgcolor": "#182f30"
+    },
+    {
+      "id": 2,
+      "type": "H3OriginalImage",
+      "pos": [
+        0,
+        350
+      ],
+      "size": [
+        340,
+        270
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 2,
+      "inputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "upload",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "原圖",
+          "name": "原圖",
+          "type": "IMAGE",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "title": "辅助原图  ·  图片 2",
+      "properties": {
+        "Node name for S&R": "H3OriginalImage"
+      },
+      "widgets_values": [
+        "",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "",
+        "upload": "image"
+      },
+      "color": "#38404b",
+      "bgcolor": "#252b35"
+    },
+    {
+      "id": 3,
+      "type": "LoadVideo",
+      "pos": [
+        0,
+        685
+      ],
+      "size": [
+        340,
+        190
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 2,
+      "inputs": [
+        {
+          "localized_name": "文件",
+          "name": "file",
+          "type": "COMBO",
+          "widget": {
+            "name": "file"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "选择要上传的文件",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "视频",
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "title": "动作参考  ·  视频 1",
+      "properties": {
+        "Node name for S&R": "LoadVideo"
+      },
+      "widgets_values": [
+        "",
+        "image"
+      ],
+      "widgets_values_named": {
+        "file": "",
+        "upload": "image"
+      },
+      "color": "#38404b",
+      "bgcolor": "#252b35"
+    },
+    {
+      "id": 4,
+      "type": "LoadAudio",
+      "pos": [
+        0,
+        945
+      ],
+      "size": [
+        340,
+        155
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 2,
+      "inputs": [
+        {
+          "localized_name": "音频",
+          "name": "audio",
+          "type": "COMBO",
+          "widget": {
+            "name": "audio"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "音频UI",
+          "name": "audioUI",
+          "type": "AUDIO_UI",
+          "widget": {
+            "name": "audioUI"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "选择文件上传",
+          "name": "upload",
+          "type": "AUDIOUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "音频",
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "title": "声音参考  ·  音频 1",
+      "properties": {
+        "Node name for S&R": "LoadAudio"
+      },
+      "widgets_values": [
+        "",
+        ""
+      ],
+      "widgets_values_named": {
+        "audio": "",
+        "upload": ""
+      },
+      "color": "#38404b",
+      "bgcolor": "#252b35"
+    },
+    {
+      "id": 5,
+      "type": "H3UnifiedMaterialsV3",
+      "pos": [
+        425,
+        55
+      ],
+      "size": [
+        390,
+        220
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "图片输入数量",
+          "name": "image_count",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "image_count"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "视频输入数量",
+          "name": "video_count",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "video_count"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "音频输入数量",
+          "name": "audio_count",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "audio_count"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "图片1",
+          "name": "images.图片1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "label": "图片2",
+          "name": "images.图片2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 2
+        },
+        {
+          "label": "图片3",
+          "name": "images.图片3",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "localized_name": "视频1",
+          "name": "videos.视频1",
+          "shape": 7,
+          "type": "VIDEO",
+          "link": 3
+        },
+        {
+          "localized_name": "音频1",
+          "name": "audios.音频1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "统一参考素材",
+          "name": "统一参考素材",
+          "type": "H3_REFERENCES",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "title": "02   参考素材  ·  原尺寸",
+      "properties": {
+        "Node name for S&R": "H3UnifiedMaterialsV3"
+      },
+      "widgets_values": [
+        3,
+        1,
+        1
+      ],
+      "widgets_values_named": {
+        "image_count": 3,
+        "video_count": 1,
+        "audio_count": 1
+      },
+      "color": "#214944",
+      "bgcolor": "#182f30"
+    },
+    {
+      "id": 6,
+      "type": "H3UnifiedCreationV3",
+      "pos": [
+        910,
+        0
+      ],
+      "size": [
+        740,
+        1100
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "references",
+          "name": "references",
+          "type": "H3_REFERENCES",
+          "link": 5
+        },
+        {
+          "localized_name": "script",
+          "name": "script",
+          "type": "STRING",
+          "widget": {
+            "name": "script"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "seed",
+          "name": "seed",
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "timeout_minutes",
+          "name": "timeout_minutes",
+          "type": "INT",
+          "widget": {
+            "name": "timeout_minutes"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "total_seconds",
+          "name": "total_seconds",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "total_seconds"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "编号成片",
+          "name": "编号成片",
+          "type": "VIDEO",
+          "links": null
+        },
+        {
+          "localized_name": "服务器成片路径",
+          "name": "服务器成片路径",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "localized_name": "素材分配与编号映射",
+          "name": "素材分配与编号映射",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "title": "03   单段生成  ·  双卡 SP2   /   15 + 4",
+      "properties": {
+        "Node name for S&R": "H3UnifiedCreationV3"
+      },
+      "widgets_values": [
+        "{\n  \"version\": 1,\n  \"subjects\": [\n    {\n      \"id\": \"lead\",\n      \"kind\": \"actor\",\n      \"description\": \"the adult protagonist\"\n    }\n  ],\n  \"references\": [\n    {\n      \"id\": \"portrait\",\n      \"media\": \"image\",\n      \"slot\": 1,\n      \"role\": \"appearance\",\n      \"subject\": \"lead\"\n    }\n  ],\n  \"segments\": [\n    {\n      \"id\": \"part1\",\n      \"shots\": [\n        {\n          \"id\": \"s1\",\n          \"at\": 0,\n          \"subjects\": [\n            \"lead\"\n          ],\n          \"description\": \"A continuous close view of {{lead}} smiling softly in natural window light.\"\n        }\n      ],\n      \"duration\": 15\n    }\n  ]\n}",
+        1920,
+        1088,
+        42,
+        "fixed",
+        240,
+        0
+      ],
+      "widgets_values_named": {
+        "script": "{\n  \"version\": 1,\n  \"subjects\": [\n    {\n      \"id\": \"lead\",\n      \"kind\": \"actor\",\n      \"description\": \"the adult protagonist\"\n    }\n  ],\n  \"references\": [\n    {\n      \"id\": \"portrait\",\n      \"media\": \"image\",\n      \"slot\": 1,\n      \"role\": \"appearance\",\n      \"subject\": \"lead\"\n    }\n  ],\n  \"segments\": [\n    {\n      \"id\": \"part1\",\n      \"shots\": [\n        {\n          \"id\": \"s1\",\n          \"at\": 0,\n          \"subjects\": [\n            \"lead\"\n          ],\n          \"description\": \"A continuous close view of {{lead}} smiling softly in natural window light.\"\n        }\n      ],\n      \"duration\": 15\n    }\n  ]\n}",
+        "width": 1920,
+        "height": 1088,
+        "seed": 42,
+        "control_after_generate": "fixed",
+        "timeout_minutes": 240,
+        "total_seconds": 0
+      },
+      "color": "#273e5c",
+      "bgcolor": "#1c2b40"
+    },
+    {
+      "id": 7,
+      "type": "Note",
+      "pos": [
+        425,
+        415
+      ],
+      "size": [
+        390,
+        216
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "快速开始  /  单段 5–15 秒",
+      "properties": {},
+      "widgets_values": [
+        "上传图片 1，修改右侧 JSON，然后运行。\n默认 1920 × 1088，15 秒。\ntotal_seconds = 0 沿用 JSON 的 duration。\n也可填 5–15 覆盖时长。\n草稿 960 × 544，原生 15 步。\n成片放大 2 倍，Pika 后 4 步。"
+      ],
+      "widgets_values_named": {
+        "text": "上传图片 1，修改右侧 JSON，然后运行。\n默认 1920 × 1088，15 秒。\ntotal_seconds = 0 沿用 JSON 的 duration。\n也可填 5–15 覆盖时长。\n草稿 960 × 544，原生 15 步。\n成片放大 2 倍，Pika 后 4 步。"
+      },
+      "color": "#273e5c",
+      "bgcolor": "#1c2b40"
+    },
+    {
+      "id": 8,
+      "type": "Note",
+      "pos": [
+        425,
+        710
+      ],
+      "size": [
+        390,
+        388
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "可选素材  /  默认停用",
+      "properties": {},
+      "widgets_values": [
+        "选中左侧灰色节点，按 Ctrl+M 启用，再选文件。\n同时在 references 中声明对应素材。\n图片 2 可用 appearance 绑定角色。\n视频和音频示例（加入 references 数组）\n{\"id\":\"cam\",\"media\":\"video\",\"slot\":1,\"role\":\"camera\"}\n{\"id\":\"env\",\"media\":\"audio\",\"slot\":1,\"role\":\"ambience\"}\n对应镜头加入 \"uses\":[\"cam\",\"env\"]。\n视频默认仅画面，需原声可在视频条目填 audio_reference。\n图 ≤9，视频 ≤3，音频 ≤3，共 ≤12 份。\n音频和视频每份 2–15 秒，各类累计 ≤15 秒。\n图片和视频比例 1:4 至 4:1。原尺寸补边，大素材更占显存。"
+      ],
+      "widgets_values_named": {
+        "text": "选中左侧灰色节点，按 Ctrl+M 启用，再选文件。\n同时在 references 中声明对应素材。\n图片 2 可用 appearance 绑定角色。\n视频和音频示例（加入 references 数组）\n{\"id\":\"cam\",\"media\":\"video\",\"slot\":1,\"role\":\"camera\"}\n{\"id\":\"env\",\"media\":\"audio\",\"slot\":1,\"role\":\"ambience\"}\n对应镜头加入 \"uses\":[\"cam\",\"env\"]。\n视频默认仅画面，需原声可在视频条目填 audio_reference。\n图 ≤9，视频 ≤3，音频 ≤3，共 ≤12 份。\n音频和视频每份 2–15 秒，各类累计 ≤15 秒。\n图片和视频比例 1:4 至 4:1。原尺寸补边，大素材更占显存。"
+      },
+      "color": "#273e5c",
+      "bgcolor": "#1c2b40"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      5,
+      3,
+      "IMAGE"
+    ],
+    [
+      2,
+      2,
+      0,
+      5,
+      4,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      5,
+      6,
+      "VIDEO"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      7,
+      "AUDIO"
+    ],
+    [
+      5,
+      5,
+      0,
+      6,
+      0,
+      "H3_REFERENCES"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.66,
+      "offset": [
+        70,
+        100
+      ]
+    },
+    "h3_execution_profile": "sp2-pika-15plus4-v1"
+  },
+  "version": 0.4
+}

@@ -47,7 +47,7 @@ class Ref2VAPhaseRunner(MiniMaxH3Runner):
         self.trace_job, self.trace_rank = job, rank
         fields = ('infer_steps', 'fps', 'parallel', 'tensor_parallel', 'cpu_offload',
                   'offload_granularity', 'cpu_offload_layout', 'feature_caching',
-                  'model_variant', 'h3_step_update', 'lora_configs', 'warmup',
+                  'model_variant', 'h3_step_update', 'scheduler_type', 'distilled_sigma_values', 'h3_execution_profile', 'lora_configs', 'warmup',
                   'use_compile', 'attn_type', 'rms_type', 'rope_type', 'use_adaln_cache',
                   'h3_cache_start_step', 'enable_cfg', 'adaln_cache_dir', 'h3_sampling_stage')
         effective = {key: config.get(key) for key in fields}
